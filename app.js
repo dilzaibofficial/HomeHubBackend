@@ -1,3 +1,10 @@
+// This backend has most likely just been woken by someone opening the app, and
+// the verification service (a separate Render free-tier service) is probably
+// asleep too. Start waking it right now - before the slow module loading below,
+// which takes a good while on Render's free CPU - so the two cold boots overlap
+// instead of queueing up. Keeps knocking until it answers; never throws.
+require("./Utility/verificationServiceWarmup").checkAndWakeVerificationService();
+
 const cors = require("cors");
 const express = require("express");
 const mongoose = require("mongoose");
@@ -8,6 +15,7 @@ const resetExpiredAgreements = require("./Utility/resetExpiredAgreements");
 const logMonthlyDatasetSummary = require("./Utility/logMonthlyDatasetBatch");
 const { ensureDefaultAdmin } = require("./controller/adminAuth");
 const { wakeVerificationService } = require("./Utility/verificationServiceWarmup");
+const { startVerificationWorker } = require("./Utility/verificationWorker");
 
 const app = express();
 // Render assigns its own port via process.env.PORT - it must be used as-is.
@@ -92,7 +100,12 @@ const start = async () => {
       console.log(`🔗 Local Access: http://localhost:${PORT}`);
       console.log(`📱 Network Access: Check your laptop IP (e.g., http://172.20.177.5:${PORT})`);
     });
-    
+
+    // Pick up any property verifications a previous run of this backend left
+    // unfinished (it may have been restarted or put to sleep mid-way). Never
+    // throws and never delays the server.
+    startVerificationWorker();
+
   } catch (error) {
     console.log("❌ Server Error:", error);
   }

@@ -2,13 +2,22 @@ const archiver = require("archiver");
 const { requireAdmin } = require("./adminAuth");
 const Property = require("../models/property");
 const VerificationSample = require("../models/VerificationSample");
+const VerificationJob = require("../models/VerificationJob");
 const { notifyUser } = require("./property");
 const { deleteFromCloudinary } = require("../Utility/cloudinary");
 
 const listPendingVerifications = async (req, res) => {
   try {
     requireAdmin(req);
-    const properties = await Property.find({ verificationStatus: "pending_review" })
+    // A property whose automatic verification is still running in the background
+    // (see Utility/verificationWorker.js) is also "under review" as far as the app
+    // is concerned, but isn't waiting for a person yet - leave it out of the queue
+    // until the worker either decides it or hands it over.
+    const inProgress = await VerificationJob.find({ state: { $in: ["pending", "running"] } }, "propertyId").lean();
+    const properties = await Property.find({
+      verificationStatus: "pending_review",
+      _id: { $nin: inProgress.map((job) => job.propertyId) },
+    })
       .populate("propertyowner")
       .sort({ verificationSubmittedAt: -1 });
     res.status(200).json(properties);

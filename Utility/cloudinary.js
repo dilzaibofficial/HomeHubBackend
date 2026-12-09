@@ -39,11 +39,18 @@ try {
 // behavior for every existing image/PDF caller stays byte-for-byte
 // unchanged. Returns both the URL (to show the video) and the public_id
 // (needed later to delete it via deleteFromCloudinary).
-const uploadVideoOnCloudinary = async (localFilePath) => {
+// `keepLocalFile` lets a caller that wants to retry a failed upload keep the
+// temp file around between attempts (and delete it itself when done).
+const uploadVideoOnCloudinary = async (localFilePath, { keepLocalFile = false } = {}) => {
   if (!localFilePath) return null;
   try {
     const response = await cloudinary.uploader.upload(localFilePath, {
       resource_type: "video",
+      // The SDK's default is a 60s socket timeout, and Cloudinary can stay
+      // silent for a while after the last byte of a large video while it
+      // processes it - which would turn a perfectly good upload of a real
+      // phone video into a "could not upload" failure.
+      timeout: 180000,
     });
     return { secureUrl: response.secure_url, publicId: response.public_id };
   } catch (error) {
@@ -54,10 +61,12 @@ const uploadVideoOnCloudinary = async (localFilePath) => {
     // failure) - videos are large enough that leaving them in /tmp across
     // many verification attempts is a real disk-usage risk on a
     // long-running server, not just a cosmetic leak.
-    try {
-      if (fs.existsSync(localFilePath)) fs.unlinkSync(localFilePath);
-    } catch (cleanupError) {
-      console.error("Error cleaning up local video file:", cleanupError);
+    if (!keepLocalFile) {
+      try {
+        if (fs.existsSync(localFilePath)) fs.unlinkSync(localFilePath);
+      } catch (cleanupError) {
+        console.error("Error cleaning up local video file:", cleanupError);
+      }
     }
   }
 };
